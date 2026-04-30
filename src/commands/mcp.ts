@@ -1,6 +1,10 @@
 /**
- * `toolcli mcp add/remove/inspect`.
+ * `toolcli mcp add/remove/inspect/import`.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+
 import { renderError, section, table, renderValue } from "../format.js";
 import { addMcp, loadMcps, removeMcp, McpEntry } from "../registry.js";
 import { listMcpTools } from "../sandbox.js";
@@ -123,4 +127,76 @@ export function mcpList(): void {
       section("MCP SERVERS", table(["NAME", "SCOPE", "TARGET"], rows)) + "\n",
     );
   }
+}
+
+/**
+ * Bulk-import MCP servers from a JSON file.
+ *
+ * Accepts both shapes:
+ *   { "mcpServers": { "<name>": {...} } }   (Claude Code / .mcp.json)
+ *   { "<name>": {...} }                      (flat)
+ */
+export function mcpImport(path: string): void {
+  const expanded = path.startsWith("~/")
+    ? resolve(homedir(), path.slice(2))
+    : resolve(path);
+  if (!existsSync(expanded)) {
+    process.stderr.write(renderError(`file not found: ${expanded}`) + "\n");
+    process.exit(1);
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(expanded, "utf8"));
+  } catch (e) {
+    process.stderr.write(
+      renderError(`invalid JSON: ${(e as Error).message}`) + "\n",
+    );
+    process.exit(1);
+  }
+  const obj = raw as Record<string, unknown> | null;
+  const servers = (obj && typeof obj === "object" && "mcpServers" in obj
+    ? (obj.mcpServers as Record<string, unknown>)
+    : (obj as Record<string, unknown>)) ?? {};
+  if (!servers || typeof servers !== "object" || Array.isArray(servers)) {
+    process.stderr.write(
+      renderError("expected { mcpServers: {...} } or { name: {...} }") + "\n",
+    );
+    process.exit(1);
+  }
+
+  const rows: string[][] = [];
+  for (const [name, cfg] of Object.entries(servers)) {
+    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
+      rows.push([name, "skipped", "not an object"]);
+      continue;
+    }
+    const c = cfg as Record<string, unknown>;
+    let entry: McpEntry;
+    if (c.type === "http" || typeof c.url === "string") {
+      entry = {
+        type: "http",
+        url: String(c.url ?? ""),
+        headers: (c.headers as Record<string, string>) ?? {},
+      };
+    } else if (typeof c.command === "string") {
+      entry = {
+        type: "stdio",
+        command: c.command,
+        args: (c.args as string[]) ?? [],
+        env: (c.env as Record<string, string>) ?? {},
+      };
+    } else {
+      rows.push([name, "skipped", "no url or command"]);
+      continue;
+    }
+    const action = addMcp(name, entry);
+    rows.push([name, action, entry.type]);
+  }
+
+  process.stdout.write(
+    section(
+      `IMPORTED FROM ${expanded}`,
+      table(["NAME", "ACTION", "TYPE"], rows),
+    ) + "\n",
+  );
 }

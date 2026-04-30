@@ -1,146 +1,149 @@
 # toolcli
 
-Tiny CLI runtime for **Advanced Programmatic Tool Calling (APTC)** — agent-first.
+Tiny CLI for **Advanced Programmatic Tool Calling (APTC)** — agent-first.
 
 ```
 [PRE-CALL] → [IN-CALL] → [POST-CALL]
 ```
 
-Register MCP servers and reusable Python wrappers. Execute wrappers where
-tools are callable as Python functions. Bulk data (embeddings, file bytes,
-big JSON) stays inside the runtime — only stdout, the wrapper's final
-result, and a list of artifacts ever come back to the agent.
+Run Python wrappers that call MCP tools, filter/process the output, and
+return only what matters. Bulk data (embeddings, file bytes, big JSON)
+stays inside the sandbox; only stdout, the wrapper's `result`, and a
+list of artifacts ever reach the agent. Compression on real workloads:
+**10×–100×** vs raw tool dumps.
 
-## Why
-
-Most agents call MCP tools one-shot and dump raw output back into context.
-APTC flips that: write a small Python program, call several tools, filter
-and combine the results, return only what matters. Compression of 10×–100×
-on real workloads (embeddings, search, file analysis).
-
-## Install
+## Install (3 commands)
 
 ```bash
+# 1. The CLI
 npm i -g toolcli
-```
 
-Requires `uv` (one-time, installs in seconds):
-
-```bash
+# 2. The Python sandbox runtime (one-time, single binary)
 curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 3. The agent skill (so any agent — Claude Code, Codex, Cursor, Gemini —
+#    knows how to use toolcli without you teaching them)
+npx skills add octaviusp/toolcli
 ```
 
-## Quick start
+Then bring your MCPs (one-time):
 
 ```bash
-# 1. Register an MCP server
+toolcli mcp import ~/.claude/.mcp.json
+# or
+toolcli mcp add gpt --env "OPENAI_API_KEY=\${OPENAI_API_KEY}" \
+  -- uv run /abs/path/gpt-services-mcp/server.py
 toolcli mcp add github https://api.github.com/mcp \
   --header "Authorization: Bearer $GITHUB_TOKEN"
+```
 
-toolcli mcp add gpt -- uv run /abs/path/gpt-services-mcp/server.py
+That's it. Any agent in that machine now knows `toolcli` exists, what
+APTC is, and how to use it correctly. Test it:
 
-# 2. Discover what's available
-toolcli list                                 # capabilities (compact)
-toolcli list --live                          # + every tool of every MCP
-toolcli mcp inspect gpt.generate_embeddings  # ASCII schema for one tool
+```bash
+toolcli list                                 # see capabilities
+toolcli help                                  # agent guide
+```
 
-# 3. One-shot programmatic tool call
-toolcli code "
-texts = ['cats', 'dogs', 'physics', 'biology']
+## Five-second example
+
+```bash
+toolcli code --with numpy --cwd ./out <<'PY'
+texts = ['cats', 'dogs', 'physics', 'chemistry']
 resp = tools['gpt'].generate_embeddings(
     inputs=texts, model='text-embedding-3-small', full=True,
 )
 import numpy as np
 v = np.array([x['embedding'] for x in resp['items']])
 np.save(cwd / 'vectors.npy', v)
-result = {'count': len(texts), 'dim': v.shape[1]}
-" --with numpy --cwd ./out
+result = {'count': len(texts), 'dim': v.shape[1],
+          'usage': resp.get('usage')}
+PY
+```
 
-# 4. Save reusable wrappers
-toolcli script add embed-files \
-  "$(cat scripts/embed_files.py)" \
-  "Embed every .md under payload['path']" \
-  --deps numpy
+Output (compact ASCII, ~250 bytes; the 4×1536 vectors stay on disk):
 
-toolcli script execute embed-files --payload '{"path":"./docs"}'
+```
+OK
+
+RESULT
+────────────────────────────────────────────────────────────
+(object)
+count: 4
+dim:   1536
+usage:
+  prompt_tokens: 8
+  total_tokens:  8
+
+ARTIFACTS
+────────────────────────────────────────────────────────────
+created  /abs/out/vectors.npy
 ```
 
 ## Runtime model
 
-Inside any `code` snippet or registered script, three globals are injected:
+Inside any wrapper, three globals are injected:
 
-| name      | type            | meaning                                |
-|-----------|-----------------|----------------------------------------|
-| `tools`   | namespace       | `tools["server"].tool_name(**kwargs)`  |
-| `payload` | dict            | parsed from `--payload '<json>'`       |
-| `cwd`     | `pathlib.Path`  | working directory (fresh tempdir by default) |
+| name      | type            | meaning                               |
+|-----------|-----------------|---------------------------------------|
+| `tools`   | namespace       | `tools["server"].tool_name(**kwargs)` |
+| `payload` | dict            | parsed from `--payload '<json>'`      |
+| `cwd`     | `pathlib.Path`  | working dir (fresh tempdir by default) |
 
 Return the final value via `result = ...` or the last top-level expression.
-Bulk data (numpy arrays, file bytes, raw API responses) **must stay** inside
-the wrapper — save to `cwd` and return only paths/metrics/summaries.
+Bulk data **must stay** inside the wrapper — save to `cwd` and return
+only paths/metrics/summaries.
 
-## Output
+## The 3 rules an agent must read first
 
-ASCII only. Never JSON. Top-level shape annotated as `(object)` /
-`(array, N items)` / `(string)`. Nested objects render as indented
-key:value blocks. Arrays render as `[N]` rows.
-
-```
-RESULT
-────────────────────────────────────────────────────────────
-(object)
-count: 3
-dim:   1536
-usage:
-  prompt_tokens: 12
-  total_tokens:  12
-
-ARTIFACTS
-────────────────────────────────────────────────────────────
-created  /tmp/toolcli-cwd-Xy3/vectors.npy
-```
+1. **`tools` is a magic injected namespace** — exists ONLY inside
+   `toolcli code` / `toolcli script execute`. Never write a `.py` file
+   and run it with `python` — `tools` won't be defined.
+2. **Each call is a fresh sandbox.** Variables don't survive between
+   calls. A multi-step pipeline = ONE wrapper.
+3. **Discovery loop** when you don't know a tool's shape:
+   ```
+   toolcli list --live                                          # all tools
+   toolcli mcp inspect <srv>.<tool>                             # INPUT schema
+   toolcli code "r=tools['x'].fn(...); result=list(r.keys())"   # PROBE OUTPUT
+   ```
 
 ## Commands
 
 ```
-toolcli code "<py>" [--payload '<json>'] [--with pkg]... [--cwd dir] [--timeout s]
-toolcli code -f <file> [--payload ...] ...
+toolcli code "<py>" | -f <file> | <<'PY' ... PY
+     [--payload <json>] [--with pkg]... [--cwd dir] [--timeout s] [--json]
 
-toolcli mcp add <name> <url> [--header "K: V"]...        # http
-toolcli mcp add <name> [--env K=V]... -- <cmd> [args...] # stdio
-toolcli mcp remove <name>
-toolcli mcp inspect <server>.<tool>
-toolcli mcp list
+toolcli mcp add <name> <url>           [--header "K: V"]...        # http
+toolcli mcp add <name> [--env K=V]...  -- <cmd> [args...]          # stdio
+toolcli mcp import <path>                                         # bulk
+toolcli mcp inspect <srv>.<tool> | mcp list | mcp remove <name>
 
-toolcli list [--live]
-toolcli list mcp | scripts | tools
+toolcli list [--live] | list mcp | list scripts | list tools
 
-toolcli script add <name> "<code>" "<description>" [--deps a,b,c]
-toolcli script add <name> -f <file> "<description>" [--deps a,b,c]
-toolcli script add <name> --stdin
-toolcli script remove <name>
-toolcli script execute <name> [--payload '<json>'] [--cwd dir] [--timeout s]
-toolcli script show <name>
-toolcli script list
+toolcli script add <name> ("<py>"|-f <file>|--stdin) "<desc>" [--deps a,b]
+toolcli script execute <name> [--payload <json>] [--cwd dir] [--json]
+toolcli script show <name> | script list | script remove <name>
 
-toolcli agent     # agent-oriented quick reference
+toolcli help        # full agent reference
+toolcli help <cmd>  # detail for one command
 ```
 
 ## Configuration
 
 Lives in `~/.toolcli/`:
 
-- `.mcp.json` — MCP servers (Claude Code-compatible shape)
+- `.mcp.json` — MCP servers (Claude Code-compatible shape; commit-safe
+  if you use `${VAR}` placeholders for secrets, expanded at load time)
 - `scripts.json` — index of cached scripts
 - `scripts/<name>.py` — script bodies
 
-Environment variables in string values are expanded as `${VAR}` at load time.
+## Philosophy
 
-## Status
-
-v0.1 — works end-to-end with stdio + HTTP MCPs. Smoke-tested against
-real workloads (text generation, image generation, embeddings + clustering).
-Token efficiency: ~99× compression vs raw tool dumps on embedding pipelines.
+The single most expensive thing an agent can do is dump a raw tool
+response back into context. `toolcli` makes the **right thing easy**:
+write a tiny wrapper that filters and shapes data inside a sandbox,
+return a one-line summary. The agent stays sharp, the cost stays low.
 
 ## License
 

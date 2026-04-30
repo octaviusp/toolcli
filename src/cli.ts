@@ -22,6 +22,7 @@ import { printAgentGuide } from "./commands/help.js";
 import { listAll, listMcp, listScripts, listTools } from "./commands/list.js";
 import {
   mcpAdd,
+  mcpImport,
   mcpInspect,
   mcpList,
   mcpRemove,
@@ -115,6 +116,12 @@ mcp
   .command("list")
   .description("List registered MCP servers (config only, fast).")
   .action(() => mcpList());
+
+mcp
+  .command("import")
+  .description("Bulk-import MCP servers from a .mcp.json file.")
+  .argument("<path>", "Path to JSON file (mcpServers shape or flat).")
+  .action((path: string) => mcpImport(path));
 
 // --- toolcli list ---------------------------------------------------------
 
