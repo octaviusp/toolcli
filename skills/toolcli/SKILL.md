@@ -1,6 +1,6 @@
 ---
 name: toolcli
-description: Use whenever the task involves calling LLM tools (text generation, embeddings, image generation, search, anything via MCP) — especially if the workflow needs multiple calls, data filtering, ranking, or any post-processing. Provides the `toolcli` CLI: register MCP servers, run Python wrappers in a sandbox where MCP tools are callable as `tools["server"].method(...)`, return compact ASCII summaries. Bulk data (vectors, file bytes, raw API responses) stays inside the sandbox; only stdout, the wrapper's `result`, and files written to `cwd` reach the agent. Use INSTEAD of one-shot MCP calls when the answer needs filtering, dedup, ranking, or composition.
+description: Use whenever a task involves calling LLM or MCP tools and benefits from filtering, ranking, batching, or any data shaping. Provides a CLI named toolcli that registers MCP servers and runs Python wrappers in a sandbox. Bulk data such as embeddings, file bytes, and large API responses stays inside the sandbox; only stdout, the wrapper result, and files written to cwd reach the agent. Use this skill instead of issuing one-shot MCP calls when the task needs filtering, dedup, ranking, multi-call composition, or any post-processing of tool output.
 ---
 
 # toolcli — Programmatic Tool Calling
