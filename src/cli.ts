@@ -59,6 +59,7 @@ program
     "Working directory. Default: a fresh tempdir (no artifact-pollution).",
   )
   .option("-t, --timeout <s>", "Hard kill after N seconds")
+  .option("--json", "Emit machine-readable JSON instead of ASCII")
   .action((source: string | undefined, opts) => {
     runCode(source, {
       payload: opts.payload,
@@ -66,6 +67,7 @@ program
       cwd: opts.cwd,
       timeout: opts.timeout,
       file: opts.file,
+      json: opts.json,
     });
   });
 
@@ -190,11 +192,13 @@ script
     "Working directory. Default: a fresh tempdir.",
   )
   .option("-t, --timeout <s>", "Hard kill after N seconds")
+  .option("--json", "Emit machine-readable JSON instead of ASCII")
   .action((name: string, opts) => {
     scriptExecute(name, {
       payload: opts.payload,
       cwd: opts.cwd,
       timeout: opts.timeout,
+      json: opts.json,
     });
   });
 

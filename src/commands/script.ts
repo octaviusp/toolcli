@@ -34,6 +34,7 @@ export interface ExecOpts {
   payload?: string;
   cwd?: string;
   timeout?: string;
+  json?: boolean;
 }
 
 function readStdin(): string {
@@ -149,6 +150,11 @@ export function scriptExecute(name: string, opts: ExecOpts): void {
     deps: entry.deps,
     timeoutS: opts.timeout ? Number(opts.timeout) : DEFAULT_TIMEOUT_S,
   });
+
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(out) + "\n");
+    process.exit(out.ok ? 0 : 1);
+  }
 
   process.stdout.write(out.ok ? "OK\n\n" : "FAIL\n\n");
   const stdoutBlock = renderStdout(out.stdout);

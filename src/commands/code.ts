@@ -18,6 +18,7 @@ export interface CodeOpts {
   cwd?: string;
   timeout?: string;
   file?: string;
+  json?: boolean;
 }
 
 function parsePayload(s?: string): Record<string, unknown> {
@@ -42,10 +43,15 @@ export function runCode(codeArg: string | undefined, opts: CodeOpts): void {
   if (opts.file) {
     code = readFileSync(opts.file, "utf8");
   }
+  // If no source given and stdin is piped, read it. Enables heredoc:
+  //   toolcli code <<'PY' ... PY
+  if (!code.trim() && !process.stdin.isTTY) {
+    code = readFileSync(0, "utf8");
+  }
   if (!code.trim()) {
     process.stderr.write(
       "ERROR\n" + "─".repeat(60) +
-      "\npass python source as the argument or use --file <path>\n",
+      "\npass python source as arg, use --file <path>, or pipe via stdin (heredoc).\n",
     );
     process.exit(2);
   }
@@ -57,6 +63,11 @@ export function runCode(codeArg: string | undefined, opts: CodeOpts): void {
     deps: opts.with ?? [],
     timeoutS: opts.timeout ? Number(opts.timeout) : DEFAULT_TIMEOUT_S,
   });
+
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(out) + "\n");
+    process.exit(out.ok ? 0 : 1);
+  }
 
   process.stdout.write(out.ok ? "OK\n\n" : "FAIL\n\n");
   const stdoutBlock = renderStdout(out.stdout);
