@@ -18,7 +18,7 @@
 import { Command, Option } from "commander";
 
 import { runCode } from "./commands/code.js";
-import { helpAgent } from "./commands/help.js";
+import { printAgentGuide } from "./commands/help.js";
 import { listAll, listMcp, listScripts, listTools } from "./commands/list.js";
 import {
   mcpAdd,
@@ -198,10 +198,18 @@ script
     });
   });
 
-program
-  .command("agent")
-  .description("Print agent-oriented quick reference (read this first).")
-  .action(() => helpAgent());
+// Intercept bare `toolcli help` and `toolcli agent` BEFORE commander
+// parses, so we print the agent guide instead of commander's command
+// list. `toolcli help <cmd>` still falls through to commander's built-
+// in help (showing the schema for that subcommand).
+const argv = process.argv;
+if (
+  argv.length === 3 &&
+  (argv[2] === "help" || argv[2] === "agent")
+) {
+  printAgentGuide();
+  process.exit(0);
+}
 
 program.parseAsync(process.argv).catch((e: Error) => {
   process.stderr.write(`ERROR\n${"─".repeat(60)}\n${e.message}\n`);
