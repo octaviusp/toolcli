@@ -8,10 +8,23 @@
  *   { "command": "uv", "args": [...], "env": {...} }   (stdio)
  *   { "type": "http", "url": "...", "headers": {...} } (http)
  */
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { mcpConfigPath, scriptsDir, scriptsIndexPath } from "./paths.js";
+
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isSafeKey(k: string): boolean {
+  return !UNSAFE_KEYS.has(k);
+}
 
 export interface McpStdio {
   type: "stdio";
@@ -43,8 +56,11 @@ function expandEnv(value: unknown): unknown {
   }
   if (Array.isArray(value)) return value.map(expandEnv);
   if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) out[k] = expandEnv(v);
+    const out: Record<string, unknown> = Object.create(null);
+    for (const [k, v] of Object.entries(value)) {
+      if (!isSafeKey(k)) continue;
+      out[k] = expandEnv(v);
+    }
     return out;
   }
   return value;
@@ -59,8 +75,23 @@ function readJson<T>(path: string, fallback: T): T {
   }
 }
 
+/**
+ * Atomic, secret-safe write: tmp + rename, mode 0600.
+ *
+ * MCP entries can carry Bearer tokens (HTTP headers) and stdio env
+ * (API keys). Default umask leaves files world-readable on multi-user
+ * boxes — set 0600 explicitly. Atomic rename means a Ctrl-C mid-write
+ * never truncates the registry.
+ */
 function writeJson(path: string, data: unknown): void {
-  writeFileSync(path, JSON.stringify(data, null, 2) + "\n", "utf8");
+  const tmp = `${path}.tmp.${process.pid}`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+  try { chmodSync(tmp, 0o600); } catch { /* best effort */ }
+  renameSync(tmp, path);
+  try { chmodSync(path, 0o600); } catch { /* best effort */ }
 }
 
 // --------------------------------------------------------- mcp
@@ -98,19 +129,24 @@ function entryToJson(e: McpEntry): Record<string, unknown> {
 }
 
 export function loadMcps(opts: { expand?: boolean } = {}): Record<string, McpEntry> {
-  const { expand = true } = opts;
+  const { expand = false } = opts;
   const file = readJson<McpFileShape>(mcpConfigPath(), { mcpServers: {} });
-  const out: Record<string, McpEntry> = {};
-  for (const [name, raw] of Object.entries(file.mcpServers ?? {})) {
-    const cfg = expand ? (expandEnv(raw) as Record<string, unknown>) : raw;
+  const out: Record<string, McpEntry> = Object.create(null);
+  const servers = (file.mcpServers ?? {}) as Record<string, unknown>;
+  for (const [name, raw] of Object.entries(servers)) {
+    if (!isSafeKey(name) || !raw || typeof raw !== "object") continue;
+    const cfg = expand
+      ? (expandEnv(raw) as Record<string, unknown>)
+      : (raw as Record<string, unknown>);
     out[name] = parseEntry(cfg);
   }
   return out;
 }
 
 function saveMcps(mcps: Record<string, McpEntry>): void {
-  const data: McpFileShape = { mcpServers: {} };
+  const data: McpFileShape = { mcpServers: Object.create(null) };
   for (const [name, e] of Object.entries(mcps)) {
+    if (!isSafeKey(name)) continue;
     data.mcpServers[name] = entryToJson(e);
   }
   writeJson(mcpConfigPath(), data);

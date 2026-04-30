@@ -2,12 +2,14 @@
  * `toolcli mcp add/remove/inspect/import`.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { resolve } from "node:path";
 
 import { renderError, section, table, renderValue } from "../format.js";
+import { expandTilde } from "../paths.js";
 import { addMcp, loadMcps, removeMcp, McpEntry } from "../registry.js";
 import { listMcpTools } from "../sandbox.js";
+
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export interface AddOpts {
   header?: string[];
@@ -52,12 +54,28 @@ export function mcpAdd(name: string, target: string[], opts: AddOpts): void {
       process.stderr.write(renderError("HTTP add takes a single URL") + "\n");
       process.exit(2);
     }
+    if (opts.env && opts.env.length > 0) {
+      process.stderr.write(
+        renderError(
+          "--env is for stdio MCPs; HTTP MCPs use --header for auth (e.g. -H \"Authorization: Bearer ...\")",
+        ) + "\n",
+      );
+      process.exit(2);
+    }
     entry = {
       type: "http",
       url: first,
       headers: parseHeaders(opts.header),
     };
   } else {
+    if (opts.header && opts.header.length > 0) {
+      process.stderr.write(
+        renderError(
+          "--header is for HTTP MCPs; stdio MCPs use --env to pass secrets to the subprocess",
+        ) + "\n",
+      );
+      process.exit(2);
+    }
     entry = {
       type: "stdio",
       command: first,
@@ -86,7 +104,7 @@ export function mcpInspect(target: string): void {
     process.exit(2);
   }
   const [server, tool] = target.split(/\.(.+)/);
-  const mcps = loadMcps();
+  const mcps = loadMcps({ expand: true });
   if (!(server in mcps)) {
     process.stderr.write(renderError(`no such mcp server: ${server}`) + "\n");
     process.exit(1);
@@ -137,9 +155,7 @@ export function mcpList(): void {
  *   { "<name>": {...} }                      (flat)
  */
 export function mcpImport(path: string): void {
-  const expanded = path.startsWith("~/")
-    ? resolve(homedir(), path.slice(2))
-    : resolve(path);
+  const expanded = resolve(expandTilde(path));
   if (!existsSync(expanded)) {
     process.stderr.write(renderError(`file not found: ${expanded}`) + "\n");
     process.exit(1);
@@ -166,6 +182,10 @@ export function mcpImport(path: string): void {
 
   const rows: string[][] = [];
   for (const [name, cfg] of Object.entries(servers)) {
+    if (UNSAFE_KEYS.has(name)) {
+      rows.push([name, "skipped", "unsafe key"]);
+      continue;
+    }
     if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) {
       rows.push([name, "skipped", "not an object"]);
       continue;

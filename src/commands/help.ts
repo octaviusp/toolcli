@@ -1,7 +1,7 @@
 /**
  * `toolcli help` — agent-oriented quick reference.
  *
- * Brutally compressed. Every line earns its place. ~80 lines / ~4KB.
+ * Brutally compressed. Every line earns its place.
  * The agent that reads only the first 25 lines should already ship.
  */
 
@@ -50,7 +50,11 @@ ${RULE}
 
 INJECTED:  tools, payload (dict), cwd (Path), + Path/json/os/numpy.
 RETURN:    assign to \`result\` (or last top-level expr).
-CALL:      tools['name'].method(**kw)   # bracket form ALWAYS works
+CALL:      tools['srv'].method(**kw)         # identifier-safe names
+           tools['srv']['hyphen-name'](**kw) # hyphenated tool names
+           # → bracket-bracket form is REQUIRED for any name that's
+           #   not a valid Python identifier (most servers expose
+           #   tools with dashes).
 ERRORS:    \`except RuntimeError\`        # MCP failures raise RuntimeError
 
 ${RULE}
@@ -66,8 +70,9 @@ ${RULE}
   # short scripts can go inline:
   toolcli code "result = 1+1"
 
-  # save reusable wrapper, run by name:
-  toolcli script add cluster -f wrapper.py "Cluster texts" --deps numpy
+  # save reusable wrapper, run by name (description goes BEFORE code):
+  toolcli script add cluster "Cluster texts via embeddings" \\
+    -f wrapper.py --deps numpy
   toolcli script execute cluster --payload '{"texts":[...]}' [--json]
 
 ${RULE}
@@ -88,6 +93,8 @@ ${RULE}
                                         → MCP responses are dicts with
                                           server-specific keys. Probe
                                           first: \`list(r.keys())\`.
+  ✗ \`tools['srv'].hyphen-name(...)\`    → SyntaxError. Use bracket-
+                                          bracket: tools['srv']['x-y']()
   ✗ assuming \`--cwd\` redirects MCP tool file outputs
                                         → tools that save files have
                                           their own param (often
@@ -101,6 +108,9 @@ ${RULE}
                                           numpy gets garbage. ALWAYS
                                           \`full=True\` for downstream
                                           numerics.
+  ✗ \`mcp add http <url> --env K=V\`     → --env is for stdio MCPs;
+                                          HTTP MCPs use --header.
+                                          (toolcli refuses this now.)
 
 ${RULE}
 OUTPUT
@@ -117,9 +127,10 @@ ${RULE}
        [--timeout s] [--json]
   mcp add <name> <url> [--header "K: V"]...        # http
   mcp add <name> [--env K=V]... -- <cmd> [args...] # stdio
+  mcp import <path>                                # bulk-import .mcp.json
   mcp inspect <srv>.<tool> | mcp list | mcp remove <name>
   list [--live] | list mcp | list scripts | list tools
-  script add <name> ("<py>"|-f <file>|--stdin) "<desc>" [--deps a,b]
+  script add <name> "<desc>" ("<py>"|-f <file>|--stdin) [--deps a,b]
   script execute <name> [--payload <json>] [--cwd dir] [--json]
   script show <name> | script list | script remove <name>
 `;

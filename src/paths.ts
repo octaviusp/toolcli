@@ -17,9 +17,19 @@ export function home(): string {
   const h = process.env.TOOLCLI_HOME
     ? resolve(process.env.TOOLCLI_HOME)
     : DEFAULT_HOME;
-  mkdirSync(h, { recursive: true });
-  mkdirSync(join(h, "scripts"), { recursive: true });
+  mkdirSync(h, { recursive: true, mode: 0o700 });
+  mkdirSync(join(h, "scripts"), { recursive: true, mode: 0o700 });
   return h;
+}
+
+/**
+ * Expand a leading `~` to the user's home directory. Returns absolute path.
+ * No-op for paths that don't start with `~`.
+ */
+export function expandTilde(p: string): string {
+  if (p === "~") return homedir();
+  if (p.startsWith("~/")) return resolve(homedir(), p.slice(2));
+  return p;
 }
 
 export function mcpConfigPath(): string {

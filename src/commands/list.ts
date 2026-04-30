@@ -42,7 +42,7 @@ export function listScripts(): void {
 }
 
 export function listTools(): void {
-  const mcps = loadMcps();
+  const mcps = loadMcps({ expand: true });
   if (!Object.keys(mcps).length) {
     process.stdout.write(section("TOOLS", "none") + "\n");
     return;
@@ -69,7 +69,9 @@ export function listTools(): void {
 }
 
 export function listAll(opts: { live?: boolean } = {}): void {
-  const mcps = loadMcps();
+  // listAll uses unexpanded entries for display, but if --live we expand
+  // so the spawned MCPs actually see resolved tokens.
+  const mcps = loadMcps({ expand: !!opts.live });
   const scripts = loadScripts();
   const rows: string[][] = [];
 

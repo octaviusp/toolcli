@@ -75,7 +75,7 @@ def _exec_script(code: str, ns: dict[str, Any]) -> Any:
     return ns.get(last_holder)
 
 
-def _to_jsonable(v: Any) -> Any:
+def _to_jsonable(v: Any, _seen: set[int] | None = None) -> Any:
     if v is None or isinstance(v, (str, int, bool)):
         return v
     if isinstance(v, float):
@@ -84,13 +84,32 @@ def _to_jsonable(v: Any) -> Any:
         if math.isnan(v) or math.isinf(v):
             return repr(v)
         return v
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        try:
+            return bytes(v).decode("utf-8", "replace")
+        except Exception:
+            return repr(v)
+    seen = _seen if _seen is not None else set()
+    vid = id(v)
+    if vid in seen:
+        return "<cycle>"
     if isinstance(v, dict):
-        return {str(k): _to_jsonable(x) for k, x in v.items()}
-    if isinstance(v, (list, tuple)):
-        return [_to_jsonable(x) for x in v]
+        seen.add(vid)
+        try:
+            return {
+                str(k): _to_jsonable(x, seen) for k, x in v.items()
+            }
+        finally:
+            seen.discard(vid)
+    if isinstance(v, (list, tuple, set, frozenset)):
+        seen.add(vid)
+        try:
+            return [_to_jsonable(x, seen) for x in v]
+        finally:
+            seen.discard(vid)
     if hasattr(v, "tolist"):
         try:
-            return _to_jsonable(v.tolist())
+            return _to_jsonable(v.tolist(), seen)
         except Exception:
             pass
     try:
@@ -194,82 +213,128 @@ def _make_sync_caller(
 # ----------------------------------------------------- modes
 
 
-async def _run_mode(args: argparse.Namespace, mcps: dict) -> None:
-    loop = asyncio.get_running_loop()
-    code = Path(args.code).read_text()
-    payload = {}
-    if args.payload:
-        payload = json.loads(Path(args.payload).read_text())
-
-    async with AsyncExitStack() as stack:
-        tools_ns: dict[str, _NS] = {}
-        for name, cfg in mcps.items():
-            try:
-                if cfg.get("type") == "http":
-                    session, listed = await _connect_http(cfg, stack)
-                else:
-                    session, listed = await _connect_stdio(cfg, stack)
-            except Exception as e:
-                tools_ns[name] = _NS(_error=str(e))
-                continue
-            per: dict[str, Any] = {}
-            for t in listed:
-                fn = _make_sync_caller(session, t.name, loop)
-                fn._schema = t.inputSchema  # type: ignore[attr-defined]
-                fn._description = t.description  # type: ignore[attr-defined]
-                per[t.name] = fn
-            tools_ns[name] = _NS(**per)
-
-        os.chdir(args.cwd)
-
-        ns: dict[str, Any] = {
-            "tools": _NS(**tools_ns),
-            "payload": payload,
-            "cwd": Path(args.cwd).resolve(),
-            "Path": Path,
-            "json": json,
-            "asyncio": asyncio,
-            "os": os,
-            "__name__": "__sandbox__",
-        }
-        try:
-            import numpy as np  # type: ignore
-            ns["np"] = np
-        except ImportError:
-            pass
-
-        stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
-        result: Any = None
-        err_text = ""
-        wrapper_ok = True
-        wrapper_error = ""
-
-        def thread_body() -> None:
-            nonlocal result, err_text, wrapper_ok, wrapper_error
-            try:
-                with redirect_stdout(stdout_buf):
-                    with redirect_stderr(stderr_buf):
-                        result = _exec_script(code, ns)
-            except SystemExit as e:
-                wrapper_ok = False
-                wrapper_error = f"SystemExit: {e}"
-                err_text = f"SystemExit: {e}\n"
-            except BaseException as e:
-                wrapper_ok = False
-                wrapper_error = (
-                    f"{type(e).__name__}: {e}".splitlines()[0][:200]
-                )
-                err_text = traceback.format_exc()
-
-        await loop.run_in_executor(None, thread_body)
-
-        Path(args.out).write_text(json.dumps({
-            "stdout": stdout_buf.getvalue(),
-            "stderr": stderr_buf.getvalue() + err_text,
+def _write_envelope(
+    out_path: str,
+    *,
+    stdout: str = "",
+    stderr: str = "",
+    result: Any = None,
+    wrapper_ok: bool = False,
+    wrapper_error: str = "",
+) -> None:
+    """Best-effort envelope writer. Never raises — the parent CLI checks
+    for the presence of this file to distinguish a clean exit from a
+    runner crash. Always called via try/finally."""
+    try:
+        Path(out_path).write_text(json.dumps({
+            "stdout": stdout,
+            "stderr": stderr,
             "result": _to_jsonable(result),
             "wrapper_ok": wrapper_ok,
             "wrapper_error": wrapper_error,
         }, default=str, allow_nan=False))
+    except Exception:
+        # Last resort: a minimal envelope so the parent at least sees FAIL.
+        try:
+            Path(out_path).write_text(
+                '{"stdout":"","stderr":"runner: failed to serialise '
+                'result","result":null,"wrapper_ok":false,'
+                '"wrapper_error":"serialise"}'
+            )
+        except Exception:
+            pass
+
+
+async def _run_mode(args: argparse.Namespace, mcps: dict) -> None:
+    loop = asyncio.get_running_loop()
+    stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
+    result: Any = None
+    err_text = ""
+    wrapper_ok = False
+    wrapper_error = ""
+
+    try:
+        code = Path(args.code).read_text()
+        payload = {}
+        if args.payload:
+            payload = json.loads(Path(args.payload).read_text())
+        # chdir BEFORE connecting MCPs so relative `command` paths and
+        # any setup-time file reads resolve against the user's --cwd.
+        os.chdir(args.cwd)
+
+        async with AsyncExitStack() as stack:
+            tools_ns: dict[str, _NS] = {}
+            for name, cfg in mcps.items():
+                try:
+                    if cfg.get("type") == "http":
+                        session, listed = await _connect_http(cfg, stack)
+                    else:
+                        session, listed = await _connect_stdio(cfg, stack)
+                except Exception as e:
+                    tools_ns[name] = _NS(_error=str(e))
+                    continue
+                per: dict[str, Any] = {}
+                for t in listed:
+                    fn = _make_sync_caller(session, t.name, loop)
+                    # type: ignore[attr-defined]
+                    fn._schema = t.inputSchema
+                    fn._description = t.description  # type: ignore
+                    # Tool names with non-identifier chars (hyphens) are
+                    # only reachable via bracket access — that's fine,
+                    # _NS supports it. Document in help text.
+                    per[t.name] = fn
+                tools_ns[name] = _NS(**per)
+
+            ns: dict[str, Any] = {
+                "tools": _NS(**tools_ns),
+                "payload": payload,
+                "cwd": Path(args.cwd).resolve(),
+                "Path": Path,
+                "json": json,
+                "asyncio": asyncio,
+                "os": os,
+                "__name__": "__sandbox__",
+            }
+            try:
+                import numpy as np  # type: ignore
+                ns["np"] = np
+            except ImportError:
+                pass
+
+            def thread_body() -> None:
+                nonlocal result, err_text, wrapper_ok, wrapper_error
+                try:
+                    with redirect_stdout(stdout_buf):
+                        with redirect_stderr(stderr_buf):
+                            result = _exec_script(code, ns)
+                    wrapper_ok = True
+                except SystemExit as e:
+                    wrapper_ok = False
+                    wrapper_error = f"SystemExit: {e}"
+                    err_text = f"SystemExit: {e}\n"
+                except BaseException as e:
+                    wrapper_ok = False
+                    msg = f"{type(e).__name__}: {e}".splitlines() or [""]
+                    wrapper_error = msg[0][:200]
+                    err_text = traceback.format_exc()
+
+            await loop.run_in_executor(None, thread_body)
+    except BaseException as e:
+        # Setup-phase failure (bad payload JSON, unreadable code file,
+        # MCP setup ExceptionGroup, chdir fail, etc.). Report cleanly.
+        wrapper_ok = False
+        msg = f"{type(e).__name__}: {e}".splitlines() or [""]
+        wrapper_error = msg[0][:200] or "runner setup error"
+        err_text = traceback.format_exc()
+    finally:
+        _write_envelope(
+            args.out,
+            stdout=stdout_buf.getvalue(),
+            stderr=stderr_buf.getvalue() + err_text,
+            result=result,
+            wrapper_ok=wrapper_ok,
+            wrapper_error=wrapper_error,
+        )
 
 
 async def _list_mode(args: argparse.Namespace, mcps: dict) -> None:

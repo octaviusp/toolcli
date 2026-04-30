@@ -1,6 +1,6 @@
 ---
 name: toolcli
-description: Use whenever a task involves calling LLM or MCP tools and benefits from filtering, ranking, batching, or any data shaping. Provides a CLI named toolcli that registers MCP servers and runs Python wrappers in a sandbox. Bulk data such as embeddings, file bytes, and large API responses stays inside the sandbox; only stdout, the wrapper result, and files written to cwd reach the agent. Use this skill instead of issuing one-shot MCP calls when the task needs filtering, dedup, ranking, multi-call composition, or any post-processing of tool output.
+description: Use when a task calls MCP tools or LLM endpoints and benefits from filtering, ranking, batching, or post-processing. Routes calls through a Python sandbox so bulk data (embeddings, file bytes, large responses) stays out of agent context; only summaries return.
 ---
 
 # toolcli — Programmatic Tool Calling
@@ -27,7 +27,9 @@ from pathlib import Path
 files = sorted(Path(payload['path']).glob('*.md'))
 inputs = [f.read_text(encoding='utf-8', errors='ignore') for f in files]
 
-# [IN]   call MCP tools (bracket access ALWAYS works, even with hyphens)
+# [IN]   call MCP tools
+# Identifier-safe tool names → tools['srv'].method(...)
+# Hyphenated tool names      → tools['srv']['hyphen-name'](...)
 resp = tools['gpt'].generate_embeddings(
     inputs=inputs, model='text-embedding-3-small', full=True,
 )
@@ -56,8 +58,9 @@ PY
 # Inline (short scripts only):
 toolcli code "result = 1+1"
 
-# Save reusable wrapper, run by name:
-toolcli script add cluster -f wrapper.py "Cluster texts" --deps numpy
+# Save reusable wrapper, run by name (description goes BEFORE code):
+toolcli script add cluster "Cluster texts via embeddings" \
+  -f wrapper.py --deps numpy
 toolcli script execute cluster --payload '{"texts":[...]}' [--json]
 ```
 
@@ -66,6 +69,7 @@ toolcli script execute cluster --payload '{"texts":[...]}' [--json]
 ## Anti-Patterns (these fail silently or hang)
 
 - `python wrapper.py` → `tools` won't exist
+- `tools['srv'].hyphen-name(...)` → SyntaxError. Use `tools['srv']['hyphen-name'](...)`
 - guessing keys (`resp['content']`, `resp['data']`) → MCP returns server-specific shape; **probe first** with `list(r.keys())`
 - `--cwd` redirecting MCP file outputs → tools that save files have their own param (often `output_dir=str(cwd)`); pass it explicitly
 - 120s default timeout on image/video calls → use `--timeout 300+`
@@ -73,6 +77,7 @@ toolcli script execute cluster --payload '{"texts":[...]}' [--json]
 - `plt.show()` / interactive GUI → sandbox is headless; use `matplotlib.use("Agg")` + `fig.savefig(cwd / 'p.png')`
 - `result = full_api_response` → save bulk to `cwd`, return only counts/paths/summary
 - Splitting a pipeline across multiple `code` calls → state DIES between calls. ONE wrapper.
+- `mcp add <name> <url> --env K=V` → `--env` is for stdio MCPs; HTTP MCPs use `--header`
 
 ## Output
 

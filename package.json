@@ -8,10 +8,22 @@
     "llm",
     "tool-calling",
     "aptc",
-    "programmatic-tool-calling"
+    "programmatic-tool-calling",
+    "claude",
+    "codex",
+    "gemini-cli",
+    "cli"
   ],
   "license": "MIT",
   "author": "Octavio Pavon",
+  "homepage": "https://toolcli.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/octaviusp/toolcli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/octaviusp/toolcli/issues"
+  },
   "type": "module",
   "bin": {
     "toolcli": "./dist/cli.js"
@@ -19,7 +31,9 @@
   "files": [
     "dist",
     "runner",
-    "README.md"
+    "skills",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc",
@@ -37,6 +51,6 @@
     "typescript": "^5.6.0"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18.17"
   }
 }

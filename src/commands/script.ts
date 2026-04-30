@@ -58,6 +58,20 @@ function parsePayload(s?: string): Record<string, unknown> {
   }
 }
 
+function parseTimeout(s: string | undefined, fallback: number): number {
+  if (s === undefined) return fallback;
+  const t = Number(s);
+  if (!Number.isFinite(t) || t <= 0) {
+    process.stderr.write(
+      renderError(
+        `--timeout must be a positive number of seconds (got ${JSON.stringify(s)})`,
+      ) + "\n",
+    );
+    process.exit(2);
+  }
+  return t;
+}
+
 export function scriptAdd(
   name: string,
   codeArg: string | undefined,
@@ -143,12 +157,12 @@ export function scriptExecute(name: string, opts: ExecOpts): void {
     process.stderr.write(renderError(`cannot read script: ${(e as Error).message}`) + "\n");
     process.exit(1);
   }
-  const mcps = loadMcps();
+  const mcps = loadMcps({ expand: true });
   const out = runWrap(code, mcps, {
     payload: parsePayload(opts.payload),
     cwd: opts.cwd,
     deps: entry.deps,
-    timeoutS: opts.timeout ? Number(opts.timeout) : DEFAULT_TIMEOUT_S,
+    timeoutS: parseTimeout(opts.timeout, DEFAULT_TIMEOUT_S),
   });
 
   if (opts.json) {

@@ -154,21 +154,23 @@ script
   .command("add")
   .description("Register a reusable wrapper.")
   .argument("<name>", "Script name")
+  .argument("<description>", "Short description (one line)")
   .argument(
     "[code]",
-    "Inline Python source (use -f for a file, --stdin to pipe)",
+    "Inline Python source (omit and use -f or --stdin to load externally)",
   )
-  .argument("[description]", "Short description (2-3 sentences)")
   .option("-f, --file <path>", "Read code from file")
   .option("--stdin", "Read code from stdin")
   .option("--deps <list>", "Comma-separated deps (e.g. numpy,scikit-learn)")
-  .action((name: string, code: string | undefined, desc: string | undefined, opts) => {
-    scriptAdd(name, code, desc, {
-      file: opts.file,
-      stdin: opts.stdin,
-      deps: opts.deps,
-    });
-  });
+  .action(
+    (name: string, desc: string, code: string | undefined, opts) => {
+      scriptAdd(name, code, desc, {
+        file: opts.file,
+        stdin: opts.stdin,
+        deps: opts.deps,
+      });
+    },
+  );
 
 script
   .command("remove")

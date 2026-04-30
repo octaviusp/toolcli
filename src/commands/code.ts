@@ -38,14 +38,36 @@ function parsePayload(s?: string): Record<string, unknown> {
   }
 }
 
+function parseTimeout(s: string | undefined, fallback: number): number {
+  if (s === undefined) return fallback;
+  const t = Number(s);
+  if (!Number.isFinite(t) || t <= 0) {
+    process.stderr.write(
+      "ERROR\n" + "─".repeat(60) +
+      `\n--timeout must be a positive number of seconds (got ${JSON.stringify(s)})\n`,
+    );
+    process.exit(2);
+  }
+  return t;
+}
+
 export function runCode(codeArg: string | undefined, opts: CodeOpts): void {
+  // Refuse the only truly ambiguous case: arg AND --file. Both stdin
+  // and arg/file together is fine — we just prefer the explicit form.
+  const hasArg = codeArg !== undefined && codeArg !== "";
+  if (hasArg && opts.file) {
+    process.stderr.write(
+      "ERROR\n" + "─".repeat(60) +
+      "\npick one source for python code: arg + --file both provided.\n",
+    );
+    process.exit(2);
+  }
+
   let code = codeArg ?? "";
   if (opts.file) {
     code = readFileSync(opts.file, "utf8");
-  }
-  // If no source given and stdin is piped, read it. Enables heredoc:
-  //   toolcli code <<'PY' ... PY
-  if (!code.trim() && !process.stdin.isTTY) {
+  } else if (!hasArg && !process.stdin.isTTY) {
+    // No arg, no --file, and stdin appears piped → read heredoc.
     code = readFileSync(0, "utf8");
   }
   if (!code.trim()) {
@@ -56,12 +78,12 @@ export function runCode(codeArg: string | undefined, opts: CodeOpts): void {
     process.exit(2);
   }
 
-  const mcps = loadMcps();
+  const mcps = loadMcps({ expand: true });
   const out = runWrap(code, mcps, {
     payload: parsePayload(opts.payload),
     cwd: opts.cwd,
     deps: opts.with ?? [],
-    timeoutS: opts.timeout ? Number(opts.timeout) : DEFAULT_TIMEOUT_S,
+    timeoutS: parseTimeout(opts.timeout, DEFAULT_TIMEOUT_S),
   });
 
   if (opts.json) {

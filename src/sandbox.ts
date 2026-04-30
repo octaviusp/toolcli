@@ -20,7 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { runnerPath } from "./paths.js";
+import { expandTilde, runnerPath } from "./paths.js";
 import type { McpEntry } from "./registry.js";
 
 export interface RunResult {
@@ -98,7 +98,10 @@ function diff(before: Map<string, number>, after: Map<string, number>): string[]
 }
 
 function buildRunnerCmd(deps: string[]): string[] {
-  const args = ["run", "--quiet"];
+  // No --quiet: when --with <pkg> fails (typo, network, build error) the
+  // user MUST see the install error, otherwise debugging is impossible.
+  // Stderr from successful `uv run` is empty so this costs nothing.
+  const args = ["run"];
   for (const d of deps) args.push("--with", d);
   args.push(runnerPath());
   return args;
@@ -166,8 +169,15 @@ export function runWrap(
   checkUv();
   const explicitCwd = opts.cwd !== undefined && opts.cwd !== "";
   const cwdPath = explicitCwd
-    ? resolve(opts.cwd!)
+    ? resolve(expandTilde(opts.cwd!))
     : mkdtempSync(join(tmpdir(), "toolcli-cwd-"));
+  if (explicitCwd && !existsSync(cwdPath)) {
+    process.stderr.write(
+      "ERROR\n" + "─".repeat(60) +
+      `\n--cwd not found: ${cwdPath}\n`,
+    );
+    process.exit(2);
+  }
   const work = mkdtempSync(join(tmpdir(), "toolcli-"));
   const codeFile = join(work, "script.py");
   const payloadFile = join(work, "payload.json");
@@ -203,10 +213,12 @@ export function runWrap(
   const artifacts = diff(before, after);
 
   let payload: Partial<RunResult> = {};
+  let envelopeWritten = false;
   if (existsSync(outFile)) {
     try {
       payload = JSON.parse(readFileSync(outFile, "utf8"));
-    } catch { /* ignore */ }
+      envelopeWritten = true;
+    } catch { /* ignore — treated as missing envelope */ }
   }
 
   try { rmSync(work, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -222,10 +234,13 @@ export function runWrap(
   const procStdout = typeof proc.stdout === "string" ? proc.stdout : "";
   const procStderr = typeof proc.stderr === "string" ? proc.stderr : "";
 
-  // wrapper_ok is written by the runner. Default to true when missing
-  // (e.g. list mode) so we don't fail-open on unrelated paths.
-  const wrapperOk =
-    (payload as { wrapper_ok?: boolean }).wrapper_ok !== false;
+  // wrapper_ok is written by the runner only when it exits cleanly. If
+  // the envelope is missing (uv crashed, OOM, killed, dep install failed,
+  // wrapper segfaulted before catching), assume FAILURE — never fail
+  // open. The runner explicitly writes wrapper_ok:true on success.
+  const wrapperOk = envelopeWritten
+    ? (payload as { wrapper_ok?: boolean }).wrapper_ok === true
+    : false;
   const wrapperError = (payload as { wrapper_error?: string })
     .wrapper_error;
 
