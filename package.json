@@ -1,0 +1,42 @@
+{
+  "name": "toolcli",
+  "version": "0.1.0",
+  "description": "Advanced Programmatic Tool Calling — tiny agent-friendly CLI for MCP tools and reusable Python wrappers.",
+  "keywords": [
+    "mcp",
+    "agent",
+    "llm",
+    "tool-calling",
+    "aptc",
+    "programmatic-tool-calling"
+  ],
+  "license": "MIT",
+  "author": "Octavio Pavon",
+  "type": "module",
+  "bin": {
+    "toolcli": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "runner",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli.ts",
+    "clean": "rm -rf dist",
+    "test": "tsx --test test/*.test.ts",
+    "prepublishOnly": "npm run clean && npm run build && chmod +x dist/cli.js"
+  },
+  "dependencies": {
+    "commander": "^12.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
