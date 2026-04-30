@@ -21,8 +21,11 @@ ${RULE}
    calls by writing to \`cwd\` (use \`--cwd <dir>\` to make it stick).
 3) When you don't know a tool's signature:
      toolcli list --live                  # all tools, all servers
-     toolcli mcp inspect <srv>.<tool>      # input schema
-     toolcli code "<py>"                   # write the wrapper
+     toolcli mcp inspect <srv>.<tool>      # INPUT schema (only)
+     toolcli code "r=tools['x'].fn(...); result=list(r.keys())"
+                                          # ↑ probe OUTPUT shape first;
+                                          # MCP tools return DICTS, not
+                                          # strings. Don't guess keys.
 
 ${RULE}
 WRAPPER ANATOMY  ([PRE] → [IN] → [POST])
@@ -81,6 +84,23 @@ ${RULE}
                                           only counts/paths/summary
   ✗ split a 3-step pipeline across 3 \`code\` calls
                                         → state DIES between calls
+  ✗ guessing response keys (resp['content'], resp['data'])
+                                        → MCP responses are dicts with
+                                          server-specific keys. Probe
+                                          first: \`list(r.keys())\`.
+  ✗ assuming \`--cwd\` redirects MCP tool file outputs
+                                        → tools that save files have
+                                          their own param (often
+                                          \`output_dir=str(cwd)\`).
+                                          Pass it explicitly.
+  ✗ image/video tool calls with default 120s timeout
+                                        → use \`--timeout 300\` (or more)
+                                          for image/video generation.
+  ✗ embeddings without \`full=True\` (gpt MCP)
+                                        → returns previews silently;
+                                          numpy gets garbage. ALWAYS
+                                          \`full=True\` for downstream
+                                          numerics.
 
 ${RULE}
 OUTPUT
