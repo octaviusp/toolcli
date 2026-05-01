@@ -1,28 +1,30 @@
 <p align="center">
   <a href="https://toolcli.vercel.app">
-    <img src="https://toolcli.vercel.app/img/hero.png" alt="toolcli — Programmatic Tool Calling" width="640" />
+    <img src="https://toolcli.vercel.app/img/hero.png" alt="call — Programmatic Tool Calling" width="640" />
   </a>
 </p>
 
-<h1 align="center">toolcli</h1>
+<h1 align="center">call</h1>
 
 <p align="center">
-  <strong>Advanced Programmatic Tool Calling (APTC)</strong> — agent-first, MCP-native.<br/>
-  <code>[PRE-CALL]</code> → <code>[IN-CALL]</code> → <code>[POST-CALL]</code>
+  <strong>Programmatic Tool Calling</strong> — agent-first, MCP-native, four commands total.<br/>
+  <code>[PRE]</code> → <code>[IN]</code> → <code>[POST]</code>
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/toolcli"><img src="https://img.shields.io/npm/v/toolcli.svg?color=000&labelColor=000" alt="npm"/></a>
-  <a href="https://www.npmjs.com/package/toolcli"><img src="https://img.shields.io/npm/dm/toolcli.svg?color=000&labelColor=000" alt="downloads"/></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/npm/l/toolcli.svg?color=000&labelColor=000" alt="license"/></a>
-  <a href="https://nodejs.org"><img src="https://img.shields.io/node/v/toolcli.svg?color=000&labelColor=000" alt="node"/></a>
+  <a href="https://www.npmjs.com/package/@octaviusp/call"><img src="https://img.shields.io/npm/v/@octaviusp/call.svg?color=000&labelColor=000" alt="npm"/></a>
+  <a href="https://www.npmjs.com/package/@octaviusp/call"><img src="https://img.shields.io/npm/dm/@octaviusp/call.svg?color=000&labelColor=000" alt="downloads"/></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/npm/l/@octaviusp/call.svg?color=000&labelColor=000" alt="license"/></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/node/v/@octaviusp/call.svg?color=000&labelColor=000" alt="node"/></a>
 </p>
 
 <p align="center">
   <a href="https://toolcli.vercel.app">Website</a> ·
   <a href="https://github.com/octaviusp/toolcli">GitHub</a> ·
-  <a href="https://www.npmjs.com/package/toolcli">npm</a>
+  <a href="https://www.npmjs.com/package/@octaviusp/call">npm</a>
 </p>
+
+> Previously known as **toolcli**. The binary is now `call` and the surface is 4 commands.
 
 ---
 
@@ -32,53 +34,51 @@ Anthropic shipped tool calling. The community shipped a thousand MCP
 servers. Agents shipped one-shot calls that **dump raw tool output back
 into context** — embeddings, file bytes, paginated lists, the works.
 
-`toolcli` closes the gap with three explicit phases — **prepare**,
+`call` closes the gap with three explicit phases — **prepare**,
 **call**, **shape** — executed inside a Python sandbox. Bulk data stays
 on disk; only a compact ASCII summary reaches the agent. Compression on
 real workloads: **10×–100×** vs raw tool dumps.
 
 Run Python wrappers that call MCP tools, filter/process the output, and
-return only what matters. One CLI surface. Every agent (Claude Code,
-Codex, Cursor, Gemini CLI…) auto-detects the skill.
+return only what matters. **One CLI surface. Four commands. Every agent**
+(Claude Code, Codex, Cursor, Gemini CLI…) auto-detects the skill.
 
 ## Install
 
 ```bash
 # 1. The CLI
-npm i -g toolcli
+npm i -g @octaviusp/call
 
 # 2. The Python sandbox runtime (one-time)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # 3. The agent skill (any agent that supports the universal skill format)
-npx skills add octaviusp/toolcli
+npx skills add octaviusp/call
 ```
 
 Then bring your MCPs (one-time):
 
 ```bash
-# Inherit every MCP server you've already wired in Claude Code:
-toolcli mcp import ~/.claude/.mcp.json
-
-# Or add them one at a time:
-toolcli mcp add github https://api.github.com/mcp \
-  --header "Authorization: Bearer $GITHUB_TOKEN"
-
-toolcli mcp add gpt --env "OPENAI_API_KEY=\${OPENAI_API_KEY}" \
+# stdio MCP — subprocess that speaks the protocol on stdin/stdout
+call add gpt --env 'OPENAI_API_KEY=${OPENAI_API_KEY}' \
   -- uv run /abs/path/gpt-services-mcp/server.py
+
+# HTTP MCP — auth via --header (never --env)
+call add github https://api.github.com/mcp \
+  -H "Authorization: Bearer ${GITHUB_TOKEN}"
 ```
 
 Verify:
 
 ```bash
-toolcli list                                 # see capabilities
-toolcli help                                  # full agent guide
+call ls           # MCPs + their tools
+call help         # full agent guide
 ```
 
 ## First call (no extra MCPs needed)
 
 ```bash
-toolcli code "result = {'msg': 'hello from the sandbox', 'two_plus_two': 2+2}"
+call "result = {'msg': 'hello from the sandbox', 'two_plus_two': 2+2}"
 ```
 
 ```
@@ -98,7 +98,7 @@ Requires the [gpt-services-mcp](https://github.com/octaviusp/gpt-services-mcp)
 server registered as `gpt`.
 
 ```bash
-toolcli code --with numpy --cwd ./out <<'PY'
+call --with numpy --cwd ./out <<'PY'
 texts = ['cats', 'dogs', 'physics', 'chemistry']
 resp = tools['gpt'].generate_embeddings(
     inputs=texts, model='text-embedding-3-small', full=True,
@@ -151,64 +151,62 @@ only paths/metrics/summaries.
 ## The 3 rules an agent must read first
 
 1. **`tools` is a magic injected namespace** — exists ONLY inside
-   `toolcli code` / `toolcli script execute`. Never write a `.py` file
-   and run it with `python` — `tools` won't be defined.
+   `call "<py>"` (and its file / heredoc variants). Never write a `.py`
+   file and run it with `python` — `tools` won't be defined.
 2. **Each call is a fresh sandbox.** Variables don't survive between
    calls. A multi-step pipeline = ONE wrapper.
 3. **Discovery loop** when you don't know a tool's shape:
    ```
-   toolcli list --live                                          # all tools
-   toolcli mcp inspect <srv>.<tool>                             # INPUT schema
-   toolcli code "r=tools['x'].fn(...); result=list(r.keys())"   # PROBE OUTPUT
+   call ls                                              # MCPs + tools
+   call "r=tools['x'].fn(...); result=list(r.keys())"   # PROBE OUTPUT
    ```
 
 ## Commands
 
 ```
-toolcli code "<py>" | -f <file> | <<'PY' ... PY
-     [--payload <json>] [--with pkg]... [--cwd dir] [--timeout s] [--json]
+call "<py>" | -f <file> | <<'PY' ... PY                          # default action
+     [--payload <json>] [--with pkg]... [--cwd dir]
+     [--timeout s] [--json]
 
-toolcli mcp add <name> <url>           [--header "K: V"]...        # http
-toolcli mcp add <name> [--env K=V]...  -- <cmd> [args...]          # stdio
-toolcli mcp import <path>                                          # bulk
-toolcli mcp inspect <srv>.<tool> | mcp list | mcp remove <name>
+call add <name> <url>           [--header "K: V"]...             # http MCP
+call add <name> [--env K=V]...  -- <cmd> [args...]               # stdio MCP
 
-toolcli list [--live] | list mcp | list scripts | list tools
+call rm <name>                                                   # unregister
+call ls [--json]                                                 # MCPs + tools
 
-toolcli script add <name> "<desc>" ("<py>"|-f <file>|--stdin) [--deps a,b]
-toolcli script execute <name> [--payload <json>] [--cwd dir] [--json]
-toolcli script show <name> | script list | script remove <name>
-
-toolcli help        # full agent reference
-toolcli help <cmd>  # detail for one command
+call help                                                        # agent guide
 ```
+
+That's it. Four commands.
 
 ## Configuration
 
-Lives in `~/.toolcli/` (created with `0700` permissions):
+Lives in `~/.call/` (created with `0700` permissions):
 
 - `.mcp.json` — MCP servers (Claude Code-compatible shape; commit-safe
   if you use `${VAR}` placeholders for secrets, expanded at load time).
   File mode is `0600`.
-- `scripts.json` — index of cached scripts.
-- `scripts/<name>.py` — script bodies.
+
+If you previously used `toolcli`, your `~/.toolcli/.mcp.json` is migrated
+automatically the first time you run `call`. Old config is left in place
+so you can clean it up at your own pace.
 
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
-| `toolcli requires uv to run Python sandboxes` | Install uv: `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
-| `tools` is undefined inside a `.py` you ran with `python` | The sandbox only injects `tools` inside `toolcli code` / `script execute`. Don't run wrappers with `python` directly. |
-| `No module named 'numpy'` (or any dep) | Pass it via `--with`: `toolcli code --with numpy ...`. For cached scripts, declare in `--deps` at registration time. |
+| `call requires uv to run Python sandboxes` | Install uv: `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| `tools` is undefined inside a `.py` you ran with `python` | The sandbox only injects `tools` inside `call "<py>"` — don't run wrappers with `python` directly. |
+| `No module named 'numpy'` (or any dep) | Pass it via `--with`: `call --with numpy ...` |
 | Wrapper returns `RESULT (object) <empty>` | You forgot to assign to `result`. Either set `result = ...` or end with a bare expression. |
 | Image/video MCP call hangs at 120s | Default timeout is 120s. Override: `--timeout 300`. |
-| `${VAR}` not expanded in MCP config | Make sure the env var is exported in the shell where you run `toolcli code`. Storage keeps the placeholder so the file is commit-safe. |
+| `${VAR}` not expanded in MCP config | Make sure the env var is exported in the shell where you run `call`. Storage keeps the placeholder so the file is commit-safe. |
 | HTTP MCP returns 401 | Pass auth via `--header "Authorization: Bearer $TOKEN"` (NOT `--env`). |
 
 ## Philosophy
 
 The single most expensive thing an agent can do is dump a raw tool
-response back into context. `toolcli` makes the **right thing easy**:
+response back into context. `call` makes the **right thing easy**:
 write a tiny wrapper that filters and shapes data inside a sandbox,
 return a one-line summary. The agent stays sharp, the cost stays low.
 

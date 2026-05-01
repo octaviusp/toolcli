@@ -54,7 +54,7 @@ function checkUv(): void {
     process.stderr.write(
       "ERROR\n" +
         "─".repeat(60) +
-        "\ntoolcli requires `uv` to run Python sandboxes.\n" +
+        "\ncall requires `uv` to run Python sandboxes.\n" +
         "install: curl -LsSf https://astral.sh/uv/install.sh | sh\n" +
         "homepage: https://docs.astral.sh/uv/\n",
     );
@@ -170,7 +170,7 @@ export function runWrap(
   const explicitCwd = opts.cwd !== undefined && opts.cwd !== "";
   const cwdPath = explicitCwd
     ? resolve(expandTilde(opts.cwd!))
-    : mkdtempSync(join(tmpdir(), "toolcli-cwd-"));
+    : mkdtempSync(join(tmpdir(), "call-cwd-"));
   if (explicitCwd && !existsSync(cwdPath)) {
     process.stderr.write(
       "ERROR\n" + "─".repeat(60) +
@@ -178,7 +178,7 @@ export function runWrap(
     );
     process.exit(2);
   }
-  const work = mkdtempSync(join(tmpdir(), "toolcli-"));
+  const work = mkdtempSync(join(tmpdir(), "call-"));
   const codeFile = join(work, "script.py");
   const payloadFile = join(work, "payload.json");
   const mcpsFile = join(work, "mcps.json");
@@ -278,7 +278,7 @@ export function listMcpTools(
   timeoutS = 60,
 ): ListToolsResult {
   checkUv();
-  const work = mkdtempSync(join(tmpdir(), "toolcli-list-"));
+  const work = mkdtempSync(join(tmpdir(), "call-list-"));
   const mcpsFile = join(work, "mcps.json");
   const outFile = join(work, "out.json");
   writeFileSync(mcpsFile, JSON.stringify(entriesToRunner(mcps)));

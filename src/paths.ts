@@ -1,24 +1,49 @@
 /**
- * Filesystem layout for toolcli configuration.
+ * Filesystem layout for `call` configuration.
  *
- *   ~/.toolcli/
+ *   ~/.call/
  *     .mcp.json        — Claude Code-compatible MCP server registry
- *     scripts.json     — index of cached scripts
- *     scripts/         — script bodies, one .py per name
+ *
+ * Legacy `~/.toolcli/.mcp.json` is migrated automatically on first use.
  */
-import { mkdirSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const DEFAULT_HOME = join(homedir(), ".toolcli");
+function migrateLegacyIfNeeded(target: string): void {
+  // Idempotent: once `target` exists this is a no-op, so we don't
+  // need a one-shot flag (which broke tests that swap $HOME).
+  if (existsSync(target)) return;
+  // homedir() is read lazily so tests can swap $HOME before import
+  const legacyHome = join(homedir(), ".toolcli");
+  if (!existsSync(legacyHome)) return;
+  const legacyMcp = join(legacyHome, ".mcp.json");
+  if (!existsSync(legacyMcp)) return;
+  try {
+    mkdirSync(target, { recursive: true, mode: 0o700 });
+    const targetMcp = join(target, ".mcp.json");
+    copyFileSync(legacyMcp, targetMcp);
+    chmodSync(targetMcp, 0o600);
+    process.stderr.write(
+      "[call] migrated MCPs from ~/.toolcli/.mcp.json → ~/.call/.mcp.json\n",
+    );
+  } catch {
+    /* best effort — caller will create dir below */
+  }
+}
 
 export function home(): string {
-  const h = process.env.TOOLCLI_HOME
-    ? resolve(process.env.TOOLCLI_HOME)
-    : DEFAULT_HOME;
+  const h = process.env.CALL_HOME
+    ? resolve(process.env.CALL_HOME)
+    : join(homedir(), ".call");
+  migrateLegacyIfNeeded(h);
   mkdirSync(h, { recursive: true, mode: 0o700 });
-  mkdirSync(join(h, "scripts"), { recursive: true, mode: 0o700 });
   return h;
 }
 
@@ -34,14 +59,6 @@ export function expandTilde(p: string): string {
 
 export function mcpConfigPath(): string {
   return join(home(), ".mcp.json");
-}
-
-export function scriptsIndexPath(): string {
-  return join(home(), "scripts.json");
-}
-
-export function scriptsDir(): string {
-  return join(home(), "scripts");
 }
 
 /**

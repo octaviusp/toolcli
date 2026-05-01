@@ -1,16 +1,24 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 let HOME: string;
 
 beforeEach(() => {
-  HOME = mkdtempSync(join(tmpdir(), "toolcli-test-"));
-  process.env.TOOLCLI_HOME = HOME;
+  HOME = mkdtempSync(join(tmpdir(), "call-test-"));
+  process.env.CALL_HOME = HOME;
   // re-import after setting env
-  delete (globalThis as Record<string, unknown>).__toolcli_imported__;
+  delete (globalThis as Record<string, unknown>).__call_imported__;
 });
 
 test("addMcp + loadMcps round-trip stdio", async () => {
@@ -64,20 +72,38 @@ test("env expansion expands ${VAR} in headers", async () => {
   );
 });
 
-test("addScriptInline writes file and indexes it", async () => {
-  const { addScriptInline, loadScripts, removeScript } = await import(
-    "../src/registry.js"
+test("legacy ~/.toolcli/.mcp.json is migrated to ~/.call/.mcp.json", async () => {
+  // build a fake legacy home with one MCP, then point CALL_HOME at a
+  // non-existent target. paths.ts should migrate on first home() call.
+  const fakeHomeRoot = mkdtempSync(join(tmpdir(), "call-migrate-test-"));
+  const legacyHome = join(fakeHomeRoot, ".toolcli");
+  const targetHome = join(fakeHomeRoot, ".call");
+  mkdirSync(legacyHome, { recursive: true, mode: 0o700 });
+  const legacyMcp = join(legacyHome, ".mcp.json");
+  writeFileSync(
+    legacyMcp,
+    JSON.stringify({
+      mcpServers: {
+        legacy: { type: "http", url: "https://example.com" },
+      },
+    }),
   );
-  const { action, path } = addScriptInline(
-    "ans",
-    "result = 42\n",
-    "The answer to life",
-    ["numpy"],
-  );
-  assert.equal(action, "added");
-  assert.equal(readFileSync(path, "utf8"), "result = 42\n");
-  const scripts = loadScripts();
-  assert.equal(scripts.ans.desc, "The answer to life");
-  assert.deepEqual(scripts.ans.deps, ["numpy"]);
-  assert.equal(removeScript("ans"), true);
+  chmodSync(legacyMcp, 0o600);
+
+  // override HOME so the migration helper looks at our fake legacy path
+  const realHome = process.env.HOME;
+  process.env.HOME = fakeHomeRoot;
+  process.env.CALL_HOME = targetHome;
+
+  // fresh module instance so its module-scoped `migrationAttempted` resets
+  const cacheBust = `../src/registry.js?t=${Date.now()}`;
+  const { loadMcps } = await import(cacheBust);
+  const mcps = loadMcps();
+  assert.ok("legacy" in mcps, "legacy MCP should be migrated");
+  assert.equal((mcps.legacy as { url: string }).url, "https://example.com");
+  assert.ok(existsSync(join(targetHome, ".mcp.json")));
+
+  // restore env
+  if (realHome !== undefined) process.env.HOME = realHome;
+  rmSync(fakeHomeRoot, { recursive: true, force: true });
 });

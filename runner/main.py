@@ -60,7 +60,7 @@ class _NS:
 
 def _exec_script(code: str, ns: dict[str, Any]) -> Any:
     tree = ast.parse(code, mode="exec")
-    last_holder = "__toolcli_last__"
+    last_holder = "__call_last__"
     if tree.body and isinstance(tree.body[-1], ast.Expr):
         last = tree.body[-1]
         assign = ast.Assign(
@@ -69,7 +69,7 @@ def _exec_script(code: str, ns: dict[str, Any]) -> Any:
         )
         tree.body[-1] = ast.copy_location(assign, last)
     tree = ast.fix_missing_locations(tree)
-    exec(compile(tree, "<toolcli-script>", "exec"), ns)  # noqa: S102
+    exec(compile(tree, "<call-script>", "exec"), ns)  # noqa: S102
     if "result" in ns:
         return ns["result"]
     return ns.get(last_holder)

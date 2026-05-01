@@ -1,5 +1,5 @@
 /**
- * Read/write ~/.toolcli/.mcp.json and ~/.toolcli/scripts.json.
+ * Read/write ~/.call/.mcp.json.
  *
  * .mcp.json shape matches Claude Code / project .mcp.json convention:
  *   { "mcpServers": { "<name>": { ... } } }
@@ -13,12 +13,10 @@ import {
   existsSync,
   readFileSync,
   renameSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
 
-import { mcpConfigPath, scriptsDir, scriptsIndexPath } from "./paths.js";
+import { mcpConfigPath } from "./paths.js";
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -40,13 +38,6 @@ export interface McpHttp {
 }
 
 export type McpEntry = McpStdio | McpHttp;
-
-export interface ScriptEntry {
-  name: string;
-  path: string;
-  desc: string;
-  deps: string[];
-}
 
 const ENV_RX = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
@@ -166,71 +157,4 @@ export function removeMcp(name: string): boolean {
   delete mcps[name];
   saveMcps(mcps);
   return true;
-}
-
-// --------------------------------------------------------- scripts
-
-interface ScriptIndexEntry {
-  path: string;
-  desc?: string;
-  deps?: string[];
-}
-
-export function loadScripts(): Record<string, ScriptEntry> {
-  const file = readJson<Record<string, ScriptIndexEntry>>(
-    scriptsIndexPath(),
-    {},
-  );
-  const out: Record<string, ScriptEntry> = {};
-  for (const [name, e] of Object.entries(file)) {
-    out[name] = {
-      name,
-      path: e.path,
-      desc: e.desc ?? "",
-      deps: e.deps ?? [],
-    };
-  }
-  return out;
-}
-
-function saveScripts(scripts: Record<string, ScriptEntry>): void {
-  const data: Record<string, ScriptIndexEntry> = {};
-  for (const [name, e] of Object.entries(scripts)) {
-    const entry: ScriptIndexEntry = { path: e.path };
-    if (e.desc) entry.desc = e.desc;
-    if (e.deps.length) entry.deps = e.deps;
-    data[name] = entry;
-  }
-  writeJson(scriptsIndexPath(), data);
-}
-
-export function addScriptInline(
-  name: string,
-  code: string,
-  desc: string,
-  deps: string[] = [],
-): { action: "added" | "updated"; path: string } {
-  const dest = join(scriptsDir(), `${name}.py`);
-  writeFileSync(dest, code, "utf8");
-  const scripts = loadScripts();
-  const action = name in scripts ? "updated" : "added";
-  scripts[name] = { name, path: dest, desc, deps };
-  saveScripts(scripts);
-  return { action, path: dest };
-}
-
-export function removeScript(name: string): boolean {
-  const scripts = loadScripts();
-  if (!(name in scripts)) return false;
-  const entry = scripts[name];
-  if (existsSync(entry.path)) {
-    try { unlinkSync(entry.path); } catch { /* best effort */ }
-  }
-  delete scripts[name];
-  saveScripts(scripts);
-  return true;
-}
-
-export function getScript(name: string): ScriptEntry | undefined {
-  return loadScripts()[name];
 }

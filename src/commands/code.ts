@@ -1,5 +1,5 @@
 /**
- * `toolcli code "<py>"` — one-shot APTC execution.
+ * `call "<py>"` — one-shot APTC execution (default action).
  */
 import { readFileSync } from "node:fs";
 

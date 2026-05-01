@@ -1,7 +1,7 @@
 {
-  "name": "toolcli",
-  "version": "0.1.0",
-  "description": "Advanced Programmatic Tool Calling — tiny agent-friendly CLI for MCP tools and reusable Python wrappers.",
+  "name": "@octaviusp/call",
+  "version": "0.2.0",
+  "description": "Programmatic Tool Calling — tiny agent-friendly CLI for MCP servers and Python tool wrappers.",
   "keywords": [
     "mcp",
     "agent",
@@ -26,7 +26,7 @@
   },
   "type": "module",
   "bin": {
-    "toolcli": "./dist/cli.js"
+    "call": "./dist/cli.js"
   },
   "files": [
     "dist",
